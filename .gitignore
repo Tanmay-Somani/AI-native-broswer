@@ -1,0 +1,27 @@
+# Node.js dependencies
+node_modules/
+package-lock.json
+
+# Build outputs (if any)
+dist/
+build/
+*.log
+backend/venv/
+backend/__pycache__/
+# Electron/Browser storage (if using Electron/Chromium)
+chroma_db/
+
+# Environment or secret files
+secret.key
+
+# OS-specific clutter
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Backup files
+*.tmp
+*.swp
+

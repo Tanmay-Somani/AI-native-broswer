@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="
+        default-src 'self';
+        script-src 'self';
+        style-src 'self' 'unsafe-inline';
+        connect-src 'self' http://127.0.0.1:8000 ws://127.0.0.1:8000;
+        webview-src 'self' http: https:;
+    ">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI FIRST Browser</title>
+    <style>
+        :root {
+            --bg-color-top: #292a2d; --bg-color-bottom: #202124; --sidebar-bg: #282a2d;
+            --input-bg: #3c4043; --border-color: #5f6368; --text-color: #e8eaed;
+            --subtle-text: #bdc1c6; --title-gradient: linear-gradient(90deg, #60a5fa, #a78bfa);
+            --button-gradient: linear-gradient(90deg, #818cf8, #c084fc);
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0; background-image: linear-gradient(to bottom, var(--bg-color-top), var(--bg-color-bottom));
+            color: var(--text-color); overflow: hidden; height: 100vh;
+        }
+        #app-container { display: flex; height: 100%; }
+        
+        /* --- Hamburger Menu --- */
+        #menu-toggle {
+            position: fixed; top: 20px; left: 20px; z-index: 1001;
+            background: none; border: none; cursor: pointer; padding: 10px;
+        }
+        #menu-toggle span {
+            display: block; width: 25px; height: 3px; margin-bottom: 5px;
+            background-color: var(--text-color); border-radius: 3px; transition: all 0.3s ease-in-out;
+        }
+        
+        /* --- Sidebar (Push Layout) --- */
+        .sidebar {
+            width: 350px; flex-shrink: 0; background-color: var(--sidebar-bg);
+            display: flex; flex-direction: column; padding: 60px 20px 20px 20px;
+            border-right: 1px solid var(--border-color);
+            margin-left: -351px; /* Start hidden */
+            transition: margin-left 0.3s ease-in-out;
+            z-index: 1000; box-sizing: border-box;
+        }
+        #app-container.sidebar-visible .sidebar {
+            margin-left: 0;
+        }
+
+        /* Chat Sidebar Styles */
+        .chat-history { flex-grow: 1; overflow-y: auto; margin-top: 20px; }
+        .chat-message { margin-bottom: 15px; padding: 10px; border-radius: 8px; white-space: pre-wrap; font-size: 0.95em; }
+        .user-message { background-color: var(--input-bg); }
+        .ai-message { background-color: #444649; }
+        .thought-message { color: var(--subtle-text); font-style: italic; font-size: 0.9em; border-left: 2px solid var(--border-color); padding: 5px 10px; margin-left: 5px; }
+        #agent-prompt-input {
+            width: calc(100% - 24px); background-color: var(--input-bg); border: 1px solid var(--border-color);
+            color: var(--text-color); padding: 12px; border-radius: 8px; font-size: 0.95em; margin-top: 15px;
+        }
+        
+        /* --- Main Content Area (wrapper for UI and webview) --- */
+        .content-wrapper {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+
+        /* The 'AI FIRST' homepage UI */
+        .main-ui {
+            height: 100%;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            text-align: center;
+        }
+        .title {
+            font-size: 5em; font-weight: bold; margin-bottom: 2.5rem;
+            background-image: var(--title-gradient);
+            -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        .search-container { width: 100%; max-width: 600px; }
+        .search-area { display: flex; }
+        #search-query {
+            flex-grow: 1; padding: 15px 25px; background-color: var(--input-bg);
+            border: 1px solid transparent; color: var(--text-color);
+            border-radius: 50px; margin-right: 15px; font-size: 1em;
+        }
+        #search-button {
+            background-image: var(--button-gradient); border: none; color: white;
+            padding: 10px 25px; border-radius: 50px; cursor: pointer; font-size: 1em;
+            transition: filter 0.2s;
+        }
+        #search-button:hover { filter: brightness(1.2); }
+
+        /* The <webview> tag that displays web pages */
+        webview {
+            height: 100%;
+            width: 100%;
+            display: none; /* Hidden by default */
+        }
+        
+        /* Settings Section */
+        .settings-section {
+            margin-top: auto; padding-top: 15px;
+            border-top: 1px solid var(--border-color);
+        }
+        .settings-section summary { cursor: pointer; padding: 10px 0; outline: none; color: var(--subtle-text); }
+        #clear-memory-btn {
+            background-color: #ae3333; border: none; color: white; border-radius: 8px;
+            padding: 10px; margin-top: 10px; cursor: pointer; width: 100%;
+            transition: background-color 0.2s;
+        }
+        #clear-memory-btn:hover { background-color: #c93434; }
+    </style>
+</head>
+<body>
+    <div id="app-container">
+        <button id="menu-toggle"><span></span><span></span><span></span></button>
+
+        <div class="sidebar">
+            <h3>AI Agent Chat</h3>
+            <p style="color: #aaa; font-size: 0.9em; margin-top: -10px;">Ask about the page or the web.</p>
+            <input type="text" id="agent-prompt-input" placeholder="Ask a question and press Enter..." onkeydown="if(event.key === 'Enter') askAgent()">
+            <div class="chat-history" id="chat-history"></div>
+            <details class="settings-section">
+                <summary>Settings</summary>
+                <button id="clear-memory-btn" onclick="clearMemory()">Clear AI Memory</button>
+            </details>
+        </div>
+
+        <div class="content-wrapper">
+            <div class="main-ui">
+                <h1 class="title">AI FIRST</h1>
+                <div class="search-container">
+                    <div class="search-area">
+                        <input type="text" id="search-query" placeholder="Enter a URL or search query..." onkeydown="if(event.key === 'Enter') performSearch()">
+                        <button id="search-button" onclick="performSearch()">Search</button>
+                    </div>
+                </div>
+            </div>
+            <webview id="browser-view" preload="./preload.js"></webview>
+        </div>
+    </div>
+
+    <script>
+        const BACKEND_URL_HTTP = "http://127.0.0.1:8000";
+        const BACKEND_URL_WS = "ws://127.0.0.1:8000";
+        let socket;
+
+        // --- UI References ---
+        const appContainer = document.getElementById('app-container');
+        const menuToggle = document.getElementById('menu-toggle');
+        const mainUI = document.querySelector('.main-ui');
+        const webview = document.getElementById('browser-view');
+        const searchInput = document.getElementById('search-query');
+        const chatHistory = document.getElementById('chat-history');
+        const promptInput = document.getElementById('agent-prompt-input');
+        
+        // --- THE FIX: Wait for the webview to be ready ---
+        let isWebviewReady = false;
+        webview.addEventListener('dom-ready', () => {
+            isWebviewReady = true;
+            console.log("Webview is ready.");
+        });
+
+        // --- Sidebar Toggle Logic ---
+        menuToggle.addEventListener('click', () => {
+            appContainer.classList.toggle('sidebar-visible');
+        });
+
+        // --- Navigation Logic (UPDATED with the fix) ---
+        function performSearch() {
+            const query = searchInput.value;
+            if (!query) return;
+
+            // This is the key change: ensure the webview is ready before using it.
+            if (!isWebviewReady) {
+                console.error("Webview is not ready yet. Please wait a moment.");
+                // Optionally, disable the search button until it's ready.
+                return;
+            }
+
+            const isUrl = query.startsWith('http') || (query.includes('.') && !query.includes(' '));
+            const targetUrl = isUrl ? query : `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+
+            // Load the URL and switch views
+            webview.loadURL(targetUrl);
+            mainUI.style.display = 'none';
+            webview.style.display = 'block';
+        }
+
+        // --- AI Content Indexing ---
+        webview.addEventListener('did-finish-load', async () => {
+            if (webview.getURL() === 'about:blank') return;
+            try {
+                // This method requires the preload script to be specified on the webview tag
+                const pageText = await webview.executeJavaScript('document.body.innerText');
+                indexPageContent(pageText);
+            } catch (e) {
+                console.error("Failed to extract text from webview:", e);
+            }
+        });
+
+        function indexPageContent(pageContent) {
+            appendMessage("New page loaded. Indexing content...", 'thought');
+            try {
+                fetch(`${BACKEND_URL_HTTP}/index-page`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ page_content: pageContent })
+                });
+            } catch (e) {
+                appendMessage("Error: Could not index page content.", 'ai');
+            }
+        }
+
+        // --- Agent Chat & Settings Logic ---
+        function appendMessage(text, type) { /* ... same as before ... */ }
+        function connectWebSocket() { /* ... same as before ... */ }
+        function askAgent() { /* ... same as before ... */ }
+        async function clearMemory() { /* ... same as before ... */ }
+        
+        // --- Startup ---
+        window.onload = () => {
+            connectWebSocket();
+        };
+
+        // --- Helper functions for copy-pasting ---
+        function appendMessage(text, type) { const messageDiv=document.createElement('div'); messageDiv.classList.add('chat-message',`${type}-message`); messageDiv.textContent=text; chatHistory.appendChild(messageDiv); chatHistory.scrollTop=chatHistory.scrollHeight; }
+        function connectWebSocket() { if(socket&&socket.readyState===WebSocket.OPEN)return; socket=new WebSocket(`${BACKEND_URL_WS}/ws/ask-agent`); socket.onopen=()=>appendMessage('Connected to AI agent.','thought'); socket.onmessage=(event)=>{const message=JSON.parse(event.data); if(message.type==='thought')appendMessage(message.data,'thought'); else if(message.type==='response'){appendMessage(message.data,'ai'); promptInput.disabled=false; promptInput.focus()} else if(message.type==='error'){appendMessage(`Error: ${message.data}`,'ai'); promptInput.disabled=false}}; socket.onclose=()=>{if(!promptInput.disabled)appendMessage('Connection lost.','thought'); promptInput.disabled=false}; socket.onerror=()=>{appendMessage('WebSocket error.','ai'); promptInput.disabled=false} }
+        function askAgent() { const query=promptInput.value; if(!query||promptInput.disabled)return; appendMessage(query,'user'); promptInput.value=''; promptInput.disabled=true; if(!socket||socket.readyState!==WebSocket.OPEN){connectWebSocket(); socket.onopen=()=>socket.send(query)}else{socket.send(query)} }
+        async function clearMemory() { if(!confirm("Are you sure you want to permanently delete the AI's memory?"))return; appendMessage("Clearing AI memory...",'thought'); try {const response=await fetch(`${BACKEND_URL_HTTP}/clear-memory`,{method:'POST'}); const data=await response.json(); if(data.status==='success'){appendMessage(data.message,'thought')}else{appendMessage(`Error: ${data.message}`,'ai')}}catch(error){appendMessage("Error: Could not connect to the backend to clear memory.",'ai')} }
+    </script>
+</body>
+</html>
